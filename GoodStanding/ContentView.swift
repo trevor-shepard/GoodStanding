@@ -1,66 +1,40 @@
-//
-//  ContentView.swift
-//  GoodStanding
-//
-//  Created by Trevor Shepard on 8/19/25.
-//
-
 import SwiftUI
-import SwiftData
 
 struct ContentView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Query private var items: [Item]
+    // Build API client
+    private let api: APIClient = APIClient(baseURL: AppConfig.baseURL)
+    private let tokenStore: TokenStore = KeychainTokenStore()
+
+    @StateObject private var store = HandshakeStore()
+    @StateObject private var authVM: AuthViewModel
+    @StateObject private var feedVM: FeedViewModel
+    @StateObject private var ble: BLEManager
+
+    init() {
+        let auth = AuthService(api: APIClient(baseURL: AppConfig.baseURL), tokens: KeychainTokenStore())
+        _authVM = StateObject(wrappedValue: AuthViewModel(auth: auth))
+        _feedVM = StateObject(wrappedValue: FeedViewModel(feed: FeedService(api: APIClient(baseURL: AppConfig.baseURL), auth: auth)))
+        _ble = StateObject(wrappedValue: BLEManager(store: HandshakeStore()))
+    }
 
     var body: some View {
-        NavigationSplitView {
-            List {
-                ForEach(items) { item in
-                    NavigationLink {
-                        Text("Item at \(item.timestamp, format: Date.FormatStyle(date: .numeric, time: .standard))")
-                    } label: {
-                        Text(item.timestamp, format: Date.FormatStyle(date: .numeric, time: .standard))
-                    }
-                }
-                .onDelete(perform: deleteItems)
-            }
-#if os(macOS)
-            .navigationSplitViewColumnWidth(min: 180, ideal: 200)
-#endif
-            .toolbar {
-#if os(iOS)
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    EditButton()
-                }
-#endif
-                ToolbarItem {
-                    Button(action: addItem) {
-                        Label("Add Item", systemImage: "plus")
-                    }
+        TabView {
+            NavigationStack {
+                if authVM.isAuthenticated {
+                    FeedView(vm: feedVM)
+                        .toolbar {
+                            Button("Logout") { authVM.logout() }
+                        }
+                } else {
+                    LoginView(vm: authVM)
                 }
             }
-        } detail: {
-            Text("Select an item")
-        }
-    }
+            .tabItem { Label("Feed", systemImage: "list.bullet.rectangle") }
 
-    private func addItem() {
-        withAnimation {
-            let newItem = Item(timestamp: Date())
-            modelContext.insert(newItem)
-        }
-    }
-
-    private func deleteItems(offsets: IndexSet) {
-        withAnimation {
-            for index in offsets {
-                modelContext.delete(items[index])
+            NavigationStack {
+                HandshakeView(store: store, ble: ble)
             }
+            .tabItem { Label("Handshake", systemImage: "dot.radiowaves.left.and.right") }
         }
     }
-}
-
-#Preview {
-    ContentView()
-        .modelContainer(for: Item.self, inMemory: true)
 }
